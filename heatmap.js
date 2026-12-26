@@ -43,6 +43,8 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
     ar: {
       route: 'مسار الاستجابة', heat: 'التقاطعات الخطرة',
       demo: 'بيانات تجريبية للعرض فقط، ليست إحصائيات حقيقية',
+      real: 'بيانات حقيقية من كاميرات النظام',
+      noReal: 'ما في حوادث مسجلة بالقاعدة لسا، فهاي بيانات تجريبية للعرض فقط',
       period: 'الفترة الزمنية', 30: 'آخر شهر', 90: '3 أشهر', 180: '6 أشهر', 365: 'سنة',
       total: 'عدد الحوادث', high: 'شديد', medium: 'متوسط', low: 'بسيط',
       rank: 'المواقع حسب الخطورة', pts: 'نقطة', acc: 'عدد الحوادث',
@@ -52,6 +54,8 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
     en: {
       route: 'Response route', heat: 'Dangerous intersections',
       demo: 'Demo data for display only, not real statistics',
+      real: 'Real data from the system cameras',
+      noReal: 'No accidents in the database yet, so this is demo data for display only',
       period: 'Period', 30: 'Last month', 90: '3 months', 180: '6 months', 365: '1 year',
       total: 'Accidents', high: 'Severe', medium: 'Moderate', low: 'Minor',
       rank: 'Locations by danger', pts: 'points', acc: 'Accidents',
@@ -62,6 +66,31 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
   const lang = () => document.documentElement.lang === 'en' ? 'en' : 'ar';
   const t = k => TX[lang()][k];
   const name = p => lang() === 'en' ? p.name_en : p.name_ar;
+
+  /* where the accidents come from: demo file at first, the Supabase "incidents" table after staff sign in */
+  let SRC = { places: window.HEAT_PLACES, inc: window.HEAT_INCIDENTS, mode: 'demo' };
+  const SBURL = window.ROADGUARD_SUPABASE_URL || '', SBKEY = window.ROADGUARD_SUPABASE_KEY || '';
+  let sb = null;
+  try { if (window.supabase && /^https:\/\/[^/]+\.supabase\.co/.test(SBURL) && SBKEY) sb = window.supabase.createClient(SBURL, SBKEY); } catch (e) {}
+  const demo = mode => { SRC = { places: window.HEAT_PLACES, inc: window.HEAT_INCIDENTS, mode }; };
+  const load = async () => {
+    if (!sb) return;
+    try {
+      const { data } = await sb.auth.getSession();
+      if (!data || !data.session) { demo('demo'); return draw(); }
+      const [c, i] = await Promise.all([
+        sb.from('cameras').select('id,name_ar,name_en,lat,lng'),
+        sb.from('incidents').select('id,camera_id,created_at,severity,operator_verdict').order('created_at', { ascending: false }).limit(5000)
+      ]);
+      if (c.error || i.error) return;                       // keep what is shown now
+      const places = (c.data || []).filter(x => x.lat != null && x.lng != null)
+        .map(x => ({ id: x.id, name_ar: x.name_ar || x.id, name_en: x.name_en || x.id, lat: +x.lat, lng: +x.lng }));
+      const inc = (i.data || []).filter(x => x.operator_verdict !== 'not_accident' && places.some(p => p.id === x.camera_id))
+        .map(x => ({ id: x.id, place_id: x.camera_id, created_at: x.created_at, severity: WEIGHT[x.severity] ? x.severity : 'low' }));
+      if (inc.length) SRC = { places, inc, mode: 'real' }; else demo('noReal');
+      draw();
+    } catch (e) {}
+  };
 
   let map = null, on = false, days = 365, showAll = false, heat = null, dots = null;
   const groups = new Set();                                  // route + station layers made by app.js
@@ -78,9 +107,9 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
   /* count the accidents of each place inside the chosen period */
   const summary = () => {
     const from = Date.now() - days * 864e5;
-    const rows = window.HEAT_PLACES.map(p => ({ p, n: 0, high: 0, medium: 0, low: 0, score: 0 }));
+    const rows = SRC.places.map(p => ({ p, n: 0, high: 0, medium: 0, low: 0, score: 0 }));
     const by = Object.fromEntries(rows.map(r => [r.p.id, r]));
-    window.HEAT_INCIDENTS.forEach(x => {
+    SRC.inc.forEach(x => {
       const r = by[x.place_id];
       if (!r || !WEIGHT[x.severity] || new Date(x.created_at) < from) return;
       r.n++; r[x.severity]++; r.score += WEIGHT[x.severity];
@@ -94,7 +123,8 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
     #hmTabs button,#hmSide .hm-per button,#hmMore{min-height:44px;padding:0 18px;border:0;border-radius:999px;background:#ffffff12;color:var(--ink);font-weight:700}
     #hmTabs button[aria-pressed=true],#hmSide .hm-per button[aria-pressed=true]{background:var(--red);color:#fff}
     #v-map.hm .leaflet-marker-pane,#v-map.hm .leaflet-tooltip-pane,#v-map.hm .grid2>.panel:not(#hmSide),#v-map.hm .title .note{display:none}
-    #v-map:not(.hm) #hmSide,#v-map:not(.hm) #hmNote,#v-map:not(.hm) #hmKey{display:none}
+    #v-map.hm .title h2:not(#hmTitle),#v-map:not(.hm) #hmTitle,#v-map:not(.hm) #hmSide,#v-map:not(.hm) #hmNote,#v-map:not(.hm) #hmKey{display:none}
+    #hmNote.real{background:#2FBF7120;color:var(--green)}
     #hmNote{margin:0 0 14px;padding:10px 14px;border-radius:12px;background:#F5C84220;color:var(--yellow);font-size:14px;font-weight:600}
     #hmKey{display:flex;align-items:center;gap:10px;padding:12px 16px;background:var(--panel);font-size:13px;color:var(--muted)}
     #hmKey i{flex:1;height:8px;border-radius:9px;background:linear-gradient(to right,#4b2a8c,#b3246b,#E3242B,#F07A1A,#FFE27A)}
@@ -114,8 +144,9 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
     #hmMore{width:100%;margin-top:8px}`;
   document.head.append(css);
 
-  const sec = document.querySelector('#v-map'), h2 = sec.querySelector('.title h2');
-  let routeTitle = '';
+  const sec = document.querySelector('#v-map');
+  const h2 = Object.assign(document.createElement('h2'), { id: 'hmTitle' });   // own title, so app.js can't overwrite it
+  sec.querySelector('.title h2').after(h2);
   const grid = sec.querySelector('.grid2');
   const tabs = Object.assign(document.createElement('div'), { id: 'hmTabs' });
   const note = Object.assign(document.createElement('p'), { id: 'hmNote' });
@@ -130,12 +161,12 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
   const draw = () => {
     tabs.innerHTML = ['route', 'heat'].map(k => `<button type="button" data-hm="${k}" aria-pressed="${on === (k === 'heat')}">${t(k)}</button>`).join('');
     sec.classList.toggle('hm', on);
-    if (![TX.ar.heat, TX.en.heat].includes(h2.textContent)) routeTitle = h2.textContent;
-    h2.textContent = on ? t('heat') : routeTitle;
+    h2.textContent = t('heat');
     if (!on) return;
 
     const rows = summary(), max = rows.length ? rows[0].score : 1, sum = k => rows.reduce((a, r) => a + r[k], 0);
-    note.textContent = t('demo');
+    note.textContent = t(SRC.mode);
+    note.classList.toggle('real', SRC.mode === 'real');
     key.innerHTML = `<span>${t('lowL')}</span><i></i><span>${t('highL')}</span>`;
     side.innerHTML = `<strong>${t('period')}</strong>
       <div class="hm-per">${PERIODS.map(d => `<button type="button" data-days="${d}" aria-pressed="${d === days}">${t(d)}</button>`).join('')}</div>
@@ -173,6 +204,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
     if (map) groups.forEach(g => on ? g.remove() : g.addTo(map));
     if (!on && heat) { heat.remove(); dots.remove(); }
     draw();
+    if (on) load();                                        // fresh numbers every time the tab opens
     if (!map) return;
     map.invalidateSize();
     map.fitBounds(on ? [[31.8, 35.65], [32.62, 36.3]] : [[31.75, 35.75], [32.45, 36.35]]);
@@ -184,7 +216,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
     if (d) { days = +d.dataset.days; draw(); }
     else if (e.target.id === 'hmMore') { showAll = !showAll; draw(); }
     else if (p && map) {
-      const x = window.HEAT_PLACES.find(q => q.id === p.dataset.place);
+      const x = SRC.places.find(q => q.id === p.dataset.place);
       map.setView([x.lat, x.lng], 11);
       dots.eachLayer(m => m.placeId === x.id && m.openTooltip());
     }
