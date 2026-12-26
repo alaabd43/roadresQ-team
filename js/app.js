@@ -5,7 +5,7 @@ const LF = window.L;
 const SBURL = window.ROADGUARD_SUPABASE_URL || '', SBKEY = window.ROADGUARD_SUPABASE_KEY || '';
 const SB = (window.supabase && /^https:\/\/[^/]+\.supabase\.co/.test(SBURL) && SBKEY && !/paste-/.test(SBKEY)) ? window.supabase.createClient(SBURL, SBKEY) : null;
 /* the AI server (roadresq_backend/app.py) */
-const API = (window.ROADGUARD_API || 'http://localhost:5000').replace(/\/$/, '');
+const API = (() => { const d = (window.ROADGUARD_API || 'http://localhost:5000'); try { const q = new URLSearchParams(location.search).get('api'); if (q) localStorage.setItem('rg-api', q); return (q || localStorage.getItem('rg-api') || d).replace(/\/$/, ''); } catch (e) { return d.replace(/\/$/, ''); } })();
 const esc = x => String(x ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const CT = { 'rear-end': 'ctRear', 'head-on': 'ctHead', 't-bone': 'ctT', 'sideswipe': 'ctSide', 'single': 'ctSingle' };
